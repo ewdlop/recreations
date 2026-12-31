@@ -20972,7 +20972,8 @@ void main() {
     reversi: { light: 3116885, dark: 2059584, frame: 4008470, line: 998692 },
     wood: { light: 14135402, dark: 14135402, frame: 7029795, line: 4007700 },
     kaya: { light: 14725466, dark: 14725466, frame: 8015394, line: 4861458 },
-    xiangqi: { light: 14266999, dark: 14266999, frame: 6962973, line: 4860434 }
+    xiangqi: { light: 14266999, dark: 14266999, frame: 6962973, line: 4860434 },
+    star: { light: 13807218, dark: 13807218, frame: 6044188, line: 4861458 }
   };
   function makeLabelTexture(text, fg, bg) {
     const canvas2 = document.createElement("canvas");
@@ -20998,6 +20999,9 @@ void main() {
   function woodMaterial(color, roughness = 0.55) {
     return new MeshStandardMaterial({ color, roughness, metalness: 0.08 });
   }
+  function indexHintColor(rank = 1) {
+    return [6217983, 8048895, 10148095, 12051199, 13692159][Math.max(0, rank - 1)] || 6217983;
+  }
   var BoardRenderer = class {
     constructor(canvas2) {
       this.canvas = canvas2;
@@ -21005,7 +21009,7 @@ void main() {
       this.scene.background = new Color(1183243);
       this.scene.fog = new Fog(1183243, 18, 36);
       this.camera = new PerspectiveCamera(42, 1, 0.1, 80);
-      this.renderer = new WebGLRenderer({ canvas: canvas2, antialias: true });
+      this.renderer = new WebGLRenderer({ canvas: canvas2, antialias: true, preserveDrawingBuffer: true });
       this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
       this.renderer.shadowMap.enabled = true;
       this.renderer.shadowMap.type = PCFSoftShadowMap;
@@ -21105,6 +21109,7 @@ void main() {
       }
     }
     cellSize(meta) {
+      if (meta.board.type === "star") return 0.5;
       if (meta.board.type === "xiangqi") return 0.72;
       if (meta.board.rows >= 19) return 0.42;
       if (meta.board.rows >= 15) return 0.5;
@@ -21129,7 +21134,13 @@ void main() {
       };
     }
     worldOf(meta, r, c) {
-      const { size, x0, z0 } = this.origin(meta);
+      const size = this.cellSize(meta);
+      if (meta.board.type === "star") {
+        const hole = (meta.board.holes || []).find((item) => item.r === r && item.c === c);
+        if (!hole) return { x: 0, z: 0, size };
+        return { x: hole.x * size, z: hole.z * size, size };
+      }
+      const { x0, z0 } = this.origin(meta);
       return { x: x0 + c * size, z: z0 + r * size, size };
     }
     load(meta) {
@@ -21139,12 +21150,16 @@ void main() {
       this.clearGroup(this.markGroup);
       this.pieceCache.clear();
       this.buildBoard(meta);
-      const span = Math.max(meta.board.rows, meta.board.cols) * this.cellSize(meta);
+      const span = meta.board.type === "star" ? 8.4 : Math.max(meta.board.rows, meta.board.cols) * this.cellSize(meta);
       this.camera.position.set(0, span * 1.28, span * 1.18);
       this.controls.target.set(0, 0, 0);
       this.controls.update();
     }
     buildBoard(meta) {
+      if (meta.board.type === "star") {
+        this.buildStarBoard(meta);
+        return;
+      }
       const theme = THEMES[meta.board.theme] || THEMES.wood;
       const { size } = this.origin(meta);
       const rows = meta.board.rows;
@@ -21228,6 +21243,41 @@ void main() {
       this.hitPlane.position.y = 0.08;
       this.boardGroup.add(this.hitPlane);
     }
+    buildStarBoard(meta) {
+      const theme = THEMES.star;
+      const size = this.cellSize(meta);
+      const base = new Mesh(
+        new CylinderGeometry(5.6, 5.9, 0.28, 6),
+        woodMaterial(theme.frame, 0.48)
+      );
+      base.position.y = -0.16;
+      base.rotation.y = Math.PI / 6;
+      base.castShadow = true;
+      base.receiveShadow = true;
+      this.boardGroup.add(base);
+      const top = new Mesh(
+        new CylinderGeometry(5.25, 5.25, 0.08, 6),
+        woodMaterial(theme.light, 0.58)
+      );
+      top.position.y = 0.02;
+      top.rotation.y = Math.PI / 6;
+      top.receiveShadow = true;
+      this.boardGroup.add(top);
+      const holeMat = woodMaterial(5913116, 0.5);
+      for (const hole of meta.board.holes || []) {
+        const pos = this.worldOf(meta, hole.r, hole.c);
+        const pit = new Mesh(new CylinderGeometry(size * 0.22, size * 0.22, 0.04, 16), holeMat);
+        pit.position.set(pos.x, 0.07, pos.z);
+        this.boardGroup.add(pit);
+      }
+      this.hitPlane = new Mesh(
+        new PlaneGeometry(12, 12),
+        new MeshBasicMaterial({ visible: false })
+      );
+      this.hitPlane.rotation.x = -Math.PI / 2;
+      this.hitPlane.position.y = 0.08;
+      this.boardGroup.add(this.hitPlane);
+    }
     starPoints(size) {
       if (size === 19) return [[3, 3], [3, 9], [3, 15], [9, 3], [9, 9], [9, 15], [15, 3], [15, 9], [15, 15]];
       if (size === 13) return [[3, 3], [3, 9], [6, 6], [9, 3], [9, 9]];
@@ -21240,7 +21290,16 @@ void main() {
     }
     makePiece(piece, size) {
       const group = new Group();
-      if (piece.kind === "stone") {
+      if (piece.kind === "marble") {
+        const color = piece.color === "red" ? 12862774 : 3105456;
+        const marble = new Mesh(
+          new SphereGeometry(size * 0.34, 22, 16),
+          new MeshStandardMaterial({ color, roughness: 0.28, metalness: 0.18 })
+        );
+        marble.position.y = size * 0.28;
+        marble.castShadow = true;
+        group.add(marble);
+      } else if (piece.kind === "stone") {
         const color = piece.color === "b" ? 1709588 : 15986662;
         const stone = new Mesh(
           new SphereGeometry(size * 0.42, 24, 18),
@@ -21375,12 +21434,15 @@ void main() {
           radius = size * 0.18;
         } else if (mark.kind === "move") {
           color = 10146186;
+        } else if (mark.kind === "hint") {
+          color = indexHintColor(mark.rank);
+          radius = size * 0.2;
         }
         const ring = new Mesh(
-          mark.kind === "move" || mark.kind === "last" ? new SphereGeometry(radius, 12, 10) : new TorusGeometry(radius, size * 0.035, 8, 24),
-          new MeshBasicMaterial({ color, transparent: true, opacity: 0.9 })
+          mark.kind === "move" || mark.kind === "last" || mark.kind === "hint" ? new SphereGeometry(radius, 12, 10) : new TorusGeometry(radius, size * 0.035, 8, 24),
+          new MeshBasicMaterial({ color, transparent: true, opacity: 0.92 })
         );
-        if (mark.kind !== "move" && mark.kind !== "last") ring.rotation.x = Math.PI / 2;
+        if (mark.kind !== "move" && mark.kind !== "last" && mark.kind !== "hint") ring.rotation.x = Math.PI / 2;
         ring.position.set(pos.x, 0.1, pos.z);
         this.markGroup.add(ring);
       }
@@ -21393,6 +21455,19 @@ void main() {
       const hits = this.raycaster.intersectObject(this.hitPlane);
       if (!hits.length) return null;
       const point = hits[0].point;
+      if (this.meta.board.type === "star") {
+        const size2 = this.cellSize(this.meta);
+        let best = null;
+        let bestDist = size2 * 0.48;
+        for (const hole of this.meta.board.holes || []) {
+          const dist = Math.hypot(point.x - hole.x * size2, point.z - hole.z * size2);
+          if (dist < bestDist) {
+            bestDist = dist;
+            best = hole;
+          }
+        }
+        return best ? { r: best.r, c: best.c } : null;
+      }
       const { size, x0, z0 } = this.origin(this.meta);
       const c = Math.round((point.x - x0) / size);
       const r = Math.round((point.z - z0) / size);
@@ -22188,16 +22263,6 @@ void main() {
     if (key === state.ko) return null;
     return { board, captured, key };
   }
-  function legalMoves2(state) {
-    const moves = [];
-    const size = state.board.length;
-    for (let r = 0; r < size; r += 1) {
-      for (let c = 0; c < size; c += 1) {
-        if (tryPlay(state, r, c, state.turn)) moves.push([r, c]);
-      }
-    }
-    return moves;
-  }
   function scoreBoard(board) {
     const size = board.length;
     const owner = Array.from({ length: size }, () => Array(size).fill(null));
@@ -22245,12 +22310,60 @@ void main() {
     if (size <= 13) return 6.5;
     return 7.5;
   }
+  function coordLabel(size, r, c) {
+    return `${"ABCDEFGHJKLMNOPQRST"[c]}${size - r}`;
+  }
+  function scoreMove(state, r, c, lastMove) {
+    const color = state.turn;
+    const foe = color === "b" ? "w" : "b";
+    const played = tryPlay(state, r, c, color);
+    if (!played) return null;
+    let score = played.captured.length * 48;
+    const group = collectGroup(played.board, r, c);
+    score += group.liberties.size * 4;
+    if (group.liberties.size === 1 && played.captured.length === 0) score -= 22;
+    const size = state.board.length;
+    const center = (size - 1) / 2;
+    score += Math.max(0, 7 - (Math.abs(r - center) + Math.abs(c - center)) * 0.35);
+    if (lastMove) {
+      const dist = Math.abs(r - lastMove[0]) + Math.abs(c - lastMove[1]);
+      if (dist <= 2) score += 9;
+    }
+    const seen = /* @__PURE__ */ new Set();
+    for (const [nr, nc] of neighbors(r, c, size)) {
+      if (played.board[nr][nc] === foe) {
+        const key = `${nr},${nc}`;
+        if (seen.has(key)) continue;
+        const enemy = collectGroup(played.board, nr, nc);
+        enemy.stones.forEach(([gr, gc]) => seen.add(`${gr},${gc}`));
+        if (enemy.liberties.size === 1) score += 16;
+      } else if (state.board[nr][nc] === color) {
+        const own = collectGroup(state.board, nr, nc);
+        if (own.liberties.size === 1) score += 20;
+      }
+    }
+    const around = neighbors(r, c, size);
+    if (around.length && around.every(([nr, nc]) => state.board[nr][nc] === color)) score -= 30;
+    return { r, c, score, captured: played.captured.length, liberties: group.liberties.size };
+  }
+  function rankMoves(state, lastMove) {
+    const ranked = [];
+    const size = state.board.length;
+    for (let r = 0; r < size; r += 1) {
+      for (let c = 0; c < size; c += 1) {
+        const item = scoreMove(state, r, c, lastMove);
+        if (item) ranked.push(item);
+      }
+    }
+    ranked.sort((a, b) => b.score - a.score);
+    return ranked;
+  }
   function createGo(size = 9) {
     const game = {
       id: "go",
       name: "\u570D\u68CB",
       tag: "GO",
-      blurb: "\u53EF\u865B\u624B\u3002\u6C23\u76E1\u63D0\u5B50\uFF0C\u7981\u6B62\u81EA\u6BBA\u8207\u6253\u52AB\u7ACB\u5373\u56DE\u63D0\u3002\u96D9\u65B9\u9023\u7E8C\u865B\u624B\u5F8C\u4EE5\u4E2D\u570B\u898F\u5247\u6578\u5B50\u3002",
+      blurb: "\u53EF\u865B\u624B\uFF0C\u4E5F\u53EF\u6309\u300C\u4E0B\u5B50\u5EFA\u8B70\u300D\u67E5\u770B\u8F03\u4F73\u843D\u9EDE\u3002\u6C23\u76E1\u63D0\u5B50\uFF0C\u7981\u6B62\u81EA\u6BBA\u8207\u6253\u52AB\u3002\u96D9\u65B9\u9023\u7E8C\u865B\u624B\u5F8C\u4EE5\u4E2D\u570B\u898F\u5247\u6578\u5B50\u3002",
       board: { type: "intersections", rows: size, cols: size, theme: "kaya" },
       sides: [
         { id: "b", label: "\u9ED1\u68CB" },
@@ -22267,6 +22380,8 @@ void main() {
       snapshots: [],
       lastMove: null,
       result: null,
+      hints: [],
+      showHints: false,
       reset(nextSize = this.size) {
         this.size = Number(nextSize) || 9;
         this.board.rows = this.size;
@@ -22282,13 +22397,17 @@ void main() {
         this.snapshots = [];
         this.lastMove = null;
         this.result = null;
+        this.hints = [];
+        this.showHints = false;
       },
       snapshot() {
         this.snapshots.push({
           state: clone(this.state),
           history: this.history.slice(),
           lastMove: clone(this.lastMove),
-          result: this.result
+          result: this.result,
+          hints: clone(this.hints),
+          showHints: this.showHints
         });
       },
       undo() {
@@ -22298,7 +22417,20 @@ void main() {
         this.history = prev.history;
         this.lastMove = prev.lastMove;
         this.result = prev.result;
+        this.hints = prev.hints || [];
+        this.showHints = Boolean(prev.showHints);
         return true;
+      },
+      suggest() {
+        if (this.result) return false;
+        if (this.showHints) {
+          this.showHints = false;
+          this.hints = [];
+          return true;
+        }
+        this.hints = rankMoves(this.state, this.lastMove).slice(0, 5);
+        this.showHints = this.hints.length > 0;
+        return this.showHints;
       },
       finishIfNeeded() {
         if (this.state.passes < 2) return;
@@ -22325,7 +22457,9 @@ void main() {
         this.state.passes = 0;
         this.state.turn = color === "b" ? "w" : "b";
         this.lastMove = [r, c];
-        this.history.push(`${color === "b" ? "\u9ED1" : "\u767D"} ${"ABCDEFGHJKLMNOPQRST"[c]}${this.size - r}${played.captured.length ? ` \u63D0${played.captured.length}` : ""}`);
+        this.hints = [];
+        this.showHints = false;
+        this.history.push(`${color === "b" ? "\u9ED1" : "\u767D"} ${coordLabel(this.size, r, c)}${played.captured.length ? ` \u63D0${played.captured.length}` : ""}`);
         return true;
       },
       pass() {
@@ -22336,6 +22470,8 @@ void main() {
         this.history.push(`${this.state.turn === "b" ? "\u9ED1" : "\u767D"} \u865B\u624B`);
         this.state.turn = this.state.turn === "b" ? "w" : "b";
         this.lastMove = null;
+        this.hints = [];
+        this.showHints = false;
         this.finishIfNeeded();
         return true;
       },
@@ -22345,26 +22481,14 @@ void main() {
       },
       aiMove(difficulty) {
         if (this.result) return false;
-        const color = this.state.turn;
-        const moves = legalMoves2(this.state);
-        if (!moves.length) return this.pass();
-        const scored = moves.map(([r, c]) => {
-          const played = tryPlay(this.state, r, c, color);
-          let score = played.captured.length * 40;
-          const group = collectGroup(played.board, r, c);
-          score += group.liberties.size * 3;
-          if (group.liberties.size === 1 && played.captured.length === 0) score -= 18;
-          const center = (this.size - 1) / 2;
-          score += Math.max(0, 6 - (Math.abs(r - center) + Math.abs(c - center)) * 0.4);
-          if (this.lastMove) {
-            const dist = Math.abs(r - this.lastMove[0]) + Math.abs(c - this.lastMove[1]);
-            if (dist <= 2) score += 8;
-          }
+        const ranked = rankMoves(this.state, this.lastMove);
+        if (!ranked.length) return this.pass();
+        const scored = ranked.map((item) => {
+          let score = item.score;
           if (difficulty !== "hard") score += Math.random() * 16;
           if (difficulty === "easy") score += Math.random() * 24;
-          return { move: [r, c], score };
+          return { move: [item.r, item.c], score };
         });
-        scored.sort((a, b) => b.score - a.score);
         const filled = this.state.board.flat().filter(Boolean).length;
         if (filled > this.size * this.size * 0.72 && scored[0].score < 12) return this.pass();
         const move = pickBest(scored, difficulty === "hard" ? "hard" : difficulty);
@@ -22383,7 +22507,15 @@ void main() {
         }
         const highlights = [];
         if (this.lastMove) highlights.push({ r: this.lastMove[0], c: this.lastMove[1], kind: "last" });
+        if (this.showHints) {
+          this.hints.forEach((hint, index) => {
+            highlights.push({ r: hint.r, c: hint.c, kind: "hint", rank: index + 1 });
+          });
+        }
         let status = `${this.state.turn === "b" ? "\u9ED1\u68CB" : "\u767D\u68CB"}\u884C\u68CB \xB7 \u9ED1\u63D0 ${this.state.captures.b} \xB7 \u767D\u63D0 ${this.state.captures.w}`;
+        if (this.showHints && this.hints.length) {
+          status += ` \xB7 \u5EFA\u8B70 ${this.hints.map((hint, index) => `${index + 1}.${coordLabel(this.size, hint.r, hint.c)}`).join(" ")}`;
+        }
         let result = "";
         if (this.result) {
           status = "\u5C0D\u5C40\u7D50\u675F";
@@ -22398,7 +22530,10 @@ void main() {
           over: Boolean(this.result),
           result,
           history: this.history,
-          extra: this.result ? [] : [{ id: "pass", label: "\u865B\u624B" }]
+          extra: this.result ? [] : [
+            { id: "hint", label: this.showHints ? "\u96B1\u85CF\u5EFA\u8B70" : "\u4E0B\u5B50\u5EFA\u8B70" },
+            { id: "pass", label: "\u865B\u624B" }
+          ]
         };
       }
     };
@@ -22575,7 +22710,7 @@ void main() {
     if (!king) return true;
     return rawMoves(board, color === "red" ? "black" : "red").some((move) => move.tr === king[0] && move.tc === king[1]);
   }
-  function legalMoves3(board, color) {
+  function legalMoves2(board, color) {
     return rawMoves(board, color).filter((move) => !inCheck2(applyMove2(board, move), color));
   }
   function evaluate2(board) {
@@ -22593,7 +22728,7 @@ void main() {
     return score;
   }
   function searchBest2(board, color, difficulty) {
-    const moves = legalMoves3(board, color);
+    const moves = legalMoves2(board, color);
     if (!moves.length) return null;
     if (difficulty === "easy") {
       const scored = moves.map((move) => {
@@ -22611,7 +22746,7 @@ void main() {
     const ordered = moves.map((move) => ({ move, cap: board[move.tr][move.tc] ? VALUE2[typeOf2(board[move.tr][move.tc])] : 0 })).sort((a, b) => b.cap - a.cap).map((item) => item.move);
     function ab(pos, side, d, alpha, beta) {
       if (Date.now() > deadline) return side === "red" ? evaluate2(pos) : -evaluate2(pos);
-      const list = legalMoves3(pos, side);
+      const list = legalMoves2(pos, side);
       if (!list.length) return inCheck2(pos, side) ? -9e4 : 0;
       if (d === 0) return side === "red" ? evaluate2(pos) : -evaluate2(pos);
       let bestLocal = -Infinity;
@@ -22675,7 +22810,7 @@ void main() {
         return true;
       },
       legalFrom(r, c) {
-        return legalMoves3(this.state.board, this.state.turn).filter((move) => move.fr === r && move.fc === c);
+        return legalMoves2(this.state.board, this.state.turn).filter((move) => move.fr === r && move.fc === c);
       },
       click(r, c) {
         if (this.isOver()) return { ok: false };
@@ -22708,7 +22843,7 @@ void main() {
         return this.click(move.tr, move.tc).ok;
       },
       isOver() {
-        return legalMoves3(this.state.board, this.state.turn).length === 0;
+        return legalMoves2(this.state.board, this.state.turn).length === 0;
       },
       getView() {
         const pieces = [];
@@ -22795,7 +22930,7 @@ void main() {
     }
     return flips;
   }
-  function legalMoves4(board, color) {
+  function legalMoves3(board, color) {
     const moves = [];
     for (let r = 0; r < 8; r += 1) {
       for (let c = 0; c < 8; c += 1) {
@@ -22864,7 +22999,7 @@ void main() {
         return true;
       },
       settle() {
-        const mine = legalMoves4(this.state.board, this.state.turn);
+        const mine = legalMoves3(this.state.board, this.state.turn);
         if (mine.length) {
           this.state.passes = 0;
           return;
@@ -22872,7 +23007,7 @@ void main() {
         this.state.passes += 1;
         this.history.push(`${this.state.turn === "b" ? "\u9ED1" : "\u767D"} \u505C\u4E00\u624B`);
         this.state.turn = this.state.turn === "b" ? "w" : "b";
-        const other = legalMoves4(this.state.board, this.state.turn);
+        const other = legalMoves3(this.state.board, this.state.turn);
         if (!other.length) {
           const tally = count(this.state.board);
           this.result = tally.b === tally.w ? "\u548C\u68CB" : tally.b > tally.w ? `\u9ED1\u52DD ${tally.b}\uFF1A${tally.w}` : `\u767D\u52DD ${tally.w}\uFF1A${tally.b}`;
@@ -22880,7 +23015,7 @@ void main() {
       },
       click(r, c) {
         if (this.result) return { ok: false };
-        const move = legalMoves4(this.state.board, this.state.turn).find((item) => item.r === r && item.c === c);
+        const move = legalMoves3(this.state.board, this.state.turn).find((item) => item.r === r && item.c === c);
         if (!move) return { ok: false };
         this.snapshot();
         const color = this.state.turn;
@@ -22894,7 +23029,7 @@ void main() {
       aiMove(difficulty) {
         if (this.result) return false;
         const color = this.state.turn;
-        const moves = legalMoves4(this.state.board, color);
+        const moves = legalMoves3(this.state.board, color);
         if (!moves.length) {
           this.snapshot();
           this.settle();
@@ -22903,7 +23038,7 @@ void main() {
         const scored = moves.map((move) => {
           const next = apply(this.state.board, move, color);
           const tally = count(next);
-          const mobility = legalMoves4(next, color === "b" ? "w" : "b").length;
+          const mobility = legalMoves3(next, color === "b" ? "w" : "b").length;
           let score = WEIGHTS[move.r][move.c] + move.flips.length * 2 - mobility * 3;
           if (difficulty === "easy") score = move.flips.length + Math.random() * 8;
           if (difficulty === "hard") score += (color === "b" ? tally.b - tally.w : tally.w - tally.b) * 0.4;
@@ -22923,7 +23058,7 @@ void main() {
             if (color) pieces.push({ r, c, kind: "disc", color });
           }
         }
-        const highlights = legalMoves4(this.state.board, this.state.turn).map((move) => ({ r: move.r, c: move.c, kind: "move" }));
+        const highlights = legalMoves3(this.state.board, this.state.turn).map((move) => ({ r: move.r, c: move.c, kind: "move" }));
         if (this.lastMove) highlights.push({ r: this.lastMove.r, c: this.lastMove.c, kind: "last" });
         const tally = count(this.state.board);
         let status = `${this.state.turn === "b" ? "\u9ED1\u68CB" : "\u767D\u68CB"}\u884C\u68CB \xB7 \u9ED1 ${tally.b} \xB7 \u767D ${tally.w}`;
@@ -23153,6 +23288,461 @@ void main() {
     return game;
   }
 
+  // js/games/connect6.js
+  var DIRS4 = [[0, 1], [1, 0], [1, 1], [1, -1]];
+  function emptyBoard3(size) {
+    return Array.from({ length: size }, () => Array(size).fill(null));
+  }
+  function countDir2(board, r, c, dr, dc, color) {
+    let n = 0;
+    let nr = r + dr;
+    let nc = c + dc;
+    while (inBounds(nr, nc, board.length, board.length) && board[nr][nc] === color) {
+      n += 1;
+      nr += dr;
+      nc += dc;
+    }
+    return n;
+  }
+  function winnerAt2(board, r, c, color) {
+    for (const [dr, dc] of DIRS4) {
+      const total = 1 + countDir2(board, r, c, dr, dc, color) + countDir2(board, r, c, -dr, -dc, color);
+      if (total >= 6) return true;
+    }
+    return false;
+  }
+  function lineScore2(board, r, c, dr, dc, color) {
+    let count2 = 1;
+    let open = 0;
+    let nr = r + dr;
+    let nc = c + dc;
+    while (inBounds(nr, nc, board.length, board.length) && board[nr][nc] === color) {
+      count2 += 1;
+      nr += dr;
+      nc += dc;
+    }
+    if (inBounds(nr, nc, board.length, board.length) && !board[nr][nc]) open += 1;
+    nr = r - dr;
+    nc = c - dc;
+    while (inBounds(nr, nc, board.length, board.length) && board[nr][nc] === color) {
+      count2 += 1;
+      nr -= dr;
+      nc -= dc;
+    }
+    if (inBounds(nr, nc, board.length, board.length) && !board[nr][nc]) open += 1;
+    if (count2 >= 6) return 12e4;
+    if (count2 === 5 && open === 2) return 18e3;
+    if (count2 === 5 && open === 1) return 6e3;
+    if (count2 === 4 && open === 2) return 2200;
+    if (count2 === 4 && open === 1) return 500;
+    if (count2 === 3 && open === 2) return 220;
+    if (count2 === 3 && open === 1) return 40;
+    if (count2 === 2 && open === 2) return 18;
+    return open ? 3 : 0;
+  }
+  function evaluatePoint2(board, r, c, color) {
+    const foe = color === "b" ? "w" : "b";
+    let attack = 0;
+    let defend = 0;
+    board[r][c] = color;
+    for (const [dr, dc] of DIRS4) attack += lineScore2(board, r, c, dr, dc, color);
+    board[r][c] = foe;
+    for (const [dr, dc] of DIRS4) defend += lineScore2(board, r, c, dr, dc, foe);
+    board[r][c] = null;
+    const center = (board.length - 1) / 2;
+    const dist = Math.abs(r - center) + Math.abs(c - center);
+    return attack * 1.15 + defend + Math.max(0, 8 - dist);
+  }
+  function candidates2(board) {
+    const size = board.length;
+    const seen = /* @__PURE__ */ new Set();
+    const list = [];
+    let any = false;
+    for (let r = 0; r < size; r += 1) {
+      for (let c = 0; c < size; c += 1) {
+        if (!board[r][c]) continue;
+        any = true;
+        for (let dr = -2; dr <= 2; dr += 1) {
+          for (let dc = -2; dc <= 2; dc += 1) {
+            const nr = r + dr;
+            const nc = c + dc;
+            const key = `${nr},${nc}`;
+            if (!inBounds(nr, nc, size, size) || board[nr][nc] || seen.has(key)) continue;
+            seen.add(key);
+            list.push([nr, nc]);
+          }
+        }
+      }
+    }
+    if (!any) return [[Math.floor(size / 2), Math.floor(size / 2)]];
+    return list;
+  }
+  function label(size, r, c) {
+    return `${"ABCDEFGHJKLMNOPQRST"[c]}${size - r}`;
+  }
+  function createConnect6(size = 19) {
+    const game = {
+      id: "connect6",
+      name: "\u516D\u5B50\u68CB",
+      tag: "CONNECT6",
+      blurb: "\u9ED1\u5148\u4E0B\u4E00\u5B50\uFF0C\u4E4B\u5F8C\u96D9\u65B9\u6BCF\u624B\u5404\u4E0B\u5169\u5B50\u3002\u6A6B\u3001\u76F4\u3001\u659C\u5148\u9023\u6210\u516D\u5B50\u6216\u4EE5\u4E0A\u8005\u52DD\u3002",
+      board: { type: "intersections", rows: size, cols: size, theme: "kaya" },
+      sides: [
+        { id: "b", label: "\u9ED1\u68CB" },
+        { id: "w", label: "\u767D\u68CB" }
+      ],
+      sizes: [
+        { id: 19, label: "19 \xD7 19" },
+        { id: 15, label: "15 \xD7 15" }
+      ],
+      size,
+      state: null,
+      history: [],
+      snapshots: [],
+      lastMove: null,
+      winner: null,
+      reset(nextSize = this.size) {
+        this.size = Number(nextSize) || 19;
+        this.board.rows = this.size;
+        this.board.cols = this.size;
+        this.state = { board: emptyBoard3(this.size), turn: "b", left: 1, opening: true };
+        this.history = [];
+        this.snapshots = [];
+        this.lastMove = null;
+        this.winner = null;
+      },
+      snapshot() {
+        this.snapshots.push({
+          state: {
+            board: this.state.board.map((row) => row.slice()),
+            turn: this.state.turn,
+            left: this.state.left,
+            opening: this.state.opening
+          },
+          history: this.history.slice(),
+          lastMove: this.lastMove ? this.lastMove.slice() : null,
+          winner: this.winner
+        });
+      },
+      undo() {
+        const prev = this.snapshots.pop();
+        if (!prev) return false;
+        this.state = prev.state;
+        this.history = prev.history;
+        this.lastMove = prev.lastMove;
+        this.winner = prev.winner;
+        return true;
+      },
+      place(r, c) {
+        this.snapshot();
+        const color = this.state.turn;
+        this.state.board[r][c] = color;
+        this.lastMove = [r, c];
+        this.history.push(`${color === "b" ? "\u9ED1" : "\u767D"} ${label(this.size, r, c)}`);
+        if (winnerAt2(this.state.board, r, c, color)) {
+          this.winner = color;
+          return;
+        }
+        if (this.state.board.every((row) => row.every(Boolean))) {
+          this.winner = "draw";
+          return;
+        }
+        this.state.left -= 1;
+        if (this.state.left <= 0) {
+          this.state.opening = false;
+          this.state.turn = color === "b" ? "w" : "b";
+          this.state.left = 2;
+        }
+      },
+      click(r, c) {
+        if (this.winner || this.state.board[r][c]) return { ok: false };
+        this.place(r, c);
+        return { ok: true };
+      },
+      aiMove(difficulty) {
+        if (this.winner) return false;
+        const color = this.state.turn;
+        const scored = candidates2(this.state.board).map(([r, c]) => ({
+          move: [r, c],
+          score: evaluatePoint2(this.state.board, r, c, color) + (difficulty === "hard" ? 0 : Math.random() * 18)
+        }));
+        const move = pickBest(scored, difficulty);
+        if (!move) return false;
+        this.place(move[0], move[1]);
+        return true;
+      },
+      isOver() {
+        return Boolean(this.winner);
+      },
+      getView() {
+        const pieces = [];
+        for (let r = 0; r < this.size; r += 1) {
+          for (let c = 0; c < this.size; c += 1) {
+            const color = this.state.board[r][c];
+            if (color) pieces.push({ r, c, kind: "stone", color });
+          }
+        }
+        const highlights = [];
+        if (this.lastMove) highlights.push({ r: this.lastMove[0], c: this.lastMove[1], kind: "last" });
+        let status = `${this.state.turn === "b" ? "\u9ED1\u68CB" : "\u767D\u68CB"}\u843D\u5B50 \xB7 \u672C\u624B\u9084\u8981\u4E0B ${this.state.left} \u5B50`;
+        let result = "";
+        if (this.winner === "draw") {
+          status = "\u548C\u68CB";
+          result = "\u68CB\u76E4\u5DF2\u6EFF\uFF0C\u4E0D\u5206\u52DD\u8CA0";
+        } else if (this.winner) {
+          status = "\u5C0D\u5C40\u7D50\u675F";
+          result = this.winner === "b" ? "\u9ED1\u68CB\u516D\u5B50\u9023\u7DDA" : "\u767D\u68CB\u516D\u5B50\u9023\u7DDA";
+        }
+        return {
+          pieces,
+          highlights,
+          turn: this.state.turn,
+          turnLabel: this.state.turn === "b" ? "\u9ED1\u68CB" : "\u767D\u68CB",
+          status,
+          over: Boolean(this.winner),
+          result,
+          history: this.history,
+          extra: []
+        };
+      }
+    };
+    game.reset(size);
+    return game;
+  }
+
+  // js/games/chinese-checkers.js
+  var ROW_LEN = [1, 2, 3, 4, 13, 12, 11, 10, 9, 10, 11, 12, 13, 4, 3, 2, 1];
+  function holeKey(r, c) {
+    return `${r},${c}`;
+  }
+  function buildGeometry() {
+    const holes = [];
+    const index = /* @__PURE__ */ new Map();
+    for (let r = 0; r < ROW_LEN.length; r += 1) {
+      const len = ROW_LEN[r];
+      for (let c = 0; c < len; c += 1) {
+        const hole = {
+          r,
+          c,
+          x: c - (len - 1) / 2,
+          z: (r - 8) * Math.sqrt(3) / 2,
+          n: []
+        };
+        holes.push(hole);
+        index.set(holeKey(r, c), hole);
+      }
+    }
+    for (const a of holes) {
+      for (const b of holes) {
+        if (a === b) continue;
+        const dist = Math.hypot(a.x - b.x, a.z - b.z);
+        if (dist > 0.9 && dist < 1.1) a.n.push(b);
+      }
+    }
+    return { holes, index };
+  }
+  var GEO = buildGeometry();
+  function beyond(a, b) {
+    const x = b.x + (b.x - a.x);
+    const z = b.z + (b.z - a.z);
+    return GEO.holes.find((hole) => Math.hypot(hole.x - x, hole.z - z) < 0.2) || null;
+  }
+  function startBoard3() {
+    const board = {};
+    for (const hole of GEO.holes) {
+      if (hole.r <= 3) board[holeKey(hole.r, hole.c)] = "blue";
+      else if (hole.r >= 13) board[holeKey(hole.r, hole.c)] = "red";
+      else board[holeKey(hole.r, hole.c)] = null;
+    }
+    return board;
+  }
+  function inGoal(r, color) {
+    return color === "blue" ? r >= 13 : r <= 3;
+  }
+  function won(board, color) {
+    return GEO.holes.filter((hole) => inGoal(hole.r, color)).every((hole) => board[holeKey(hole.r, hole.c)] === color);
+  }
+  function jumpLandings(board, r, c) {
+    const start = GEO.index.get(holeKey(r, c));
+    const found = /* @__PURE__ */ new Map();
+    const stack = [start];
+    const seen = /* @__PURE__ */ new Set([holeKey(r, c)]);
+    while (stack.length) {
+      const cur = stack.pop();
+      for (const mid of cur.n) {
+        if (!board[holeKey(mid.r, mid.c)]) continue;
+        const land = beyond(cur, mid);
+        if (!land) continue;
+        const key = holeKey(land.r, land.c);
+        if (board[key] || seen.has(key)) continue;
+        seen.add(key);
+        found.set(key, land);
+        stack.push(land);
+      }
+    }
+    return [...found.values()];
+  }
+  function destinations(board, r, c) {
+    const start = GEO.index.get(holeKey(r, c));
+    const steps = start.n.filter((hole) => !board[holeKey(hole.r, hole.c)]);
+    const jumps = jumpLandings(board, r, c);
+    const map = /* @__PURE__ */ new Map();
+    for (const hole of steps) map.set(holeKey(hole.r, hole.c), { r: hole.r, c: hole.c, jump: false });
+    for (const hole of jumps) map.set(holeKey(hole.r, hole.c), { r: hole.r, c: hole.c, jump: true });
+    return [...map.values()];
+  }
+  function allMoves2(board, color) {
+    const moves = [];
+    for (const hole of GEO.holes) {
+      if (board[holeKey(hole.r, hole.c)] !== color) continue;
+      for (const dest of destinations(board, hole.r, hole.c)) {
+        moves.push({ fr: hole.r, fc: hole.c, tr: dest.r, tc: dest.c, jump: dest.jump });
+      }
+    }
+    return moves;
+  }
+  function progress(color, r) {
+    return color === "blue" ? r : 16 - r;
+  }
+  function createChineseCheckers() {
+    const game = {
+      id: "chinese-checkers",
+      name: "\u4E2D\u83EF\u8DF3\u68CB",
+      tag: "STERNHALMA",
+      blurb: "\u7D05\u5148\u85CD\u5F8C\u3002\u68CB\u5B50\u53EF\u8D70\u5230\u76F8\u9130\u7A7A\u4F4D\uFF0C\u6216\u8DF3\u904E\u9130\u5B50\u843D\u5230\u5C0D\u9762\u7A7A\u4F4D\uFF0C\u4E26\u53EF\u9023\u8DF3\u3002\u5148\u628A\u5341\u5B50\u5168\u90E8\u79FB\u5230\u5C0D\u9762\u4E09\u89D2\u8005\u52DD\u3002",
+      board: {
+        type: "star",
+        rows: 17,
+        cols: 13,
+        theme: "star",
+        holes: GEO.holes.map((hole) => ({ r: hole.r, c: hole.c, x: hole.x, z: hole.z }))
+      },
+      sides: [
+        { id: "red", label: "\u7D05\u65B9" },
+        { id: "blue", label: "\u85CD\u65B9" }
+      ],
+      sizes: null,
+      state: null,
+      selected: null,
+      history: [],
+      snapshots: [],
+      lastMove: null,
+      winner: null,
+      reset() {
+        this.state = { board: startBoard3(), turn: "red" };
+        this.selected = null;
+        this.history = [];
+        this.snapshots = [];
+        this.lastMove = null;
+        this.winner = null;
+      },
+      snapshot() {
+        this.snapshots.push({
+          state: clone(this.state),
+          selected: this.selected,
+          history: this.history.slice(),
+          lastMove: clone(this.lastMove),
+          winner: this.winner
+        });
+      },
+      undo() {
+        const prev = this.snapshots.pop();
+        if (!prev) return false;
+        this.state = prev.state;
+        this.selected = prev.selected;
+        this.history = prev.history;
+        this.lastMove = prev.lastMove;
+        this.winner = prev.winner;
+        return true;
+      },
+      click(r, c) {
+        if (this.winner) return { ok: false };
+        const key = holeKey(r, c);
+        if (!(key in this.state.board)) return { ok: false };
+        const piece = this.state.board[key];
+        if (this.selected) {
+          const dest = destinations(this.state.board, this.selected[0], this.selected[1]).find((item) => item.r === r && item.c === c);
+          if (dest) {
+            this.snapshot();
+            const from = holeKey(this.selected[0], this.selected[1]);
+            this.state.board[key] = this.state.board[from];
+            this.state.board[from] = null;
+            this.history.push(`${this.state.turn === "red" ? "\u7D05" : "\u85CD"} ${dest.jump ? "\u8DF3" : "\u8D70"}`);
+            this.lastMove = { fr: this.selected[0], fc: this.selected[1], tr: r, tc: c };
+            if (won(this.state.board, this.state.turn)) this.winner = this.state.turn;
+            else this.state.turn = this.state.turn === "red" ? "blue" : "red";
+            this.selected = null;
+            return { ok: true };
+          }
+        }
+        if (piece === this.state.turn) {
+          this.selected = [r, c];
+          return { ok: true, select: true };
+        }
+        this.selected = null;
+        return { ok: false };
+      },
+      aiMove(difficulty) {
+        if (this.winner) return false;
+        const color = this.state.turn;
+        const moves = allMoves2(this.state.board, color);
+        if (!moves.length) return false;
+        const scored = moves.map((move) => {
+          const gain = progress(color, move.tr) - progress(color, move.fr);
+          let score = gain * 14 + (move.jump ? 10 : 0) + progress(color, move.tr);
+          if (inGoal(move.tr, color)) score += 18;
+          if (inGoal(move.fr, color) && !inGoal(move.tr, color)) score -= 24;
+          if (difficulty !== "hard") score += Math.random() * 10;
+          if (difficulty === "easy") score += Math.random() * 16;
+          return { move, score };
+        });
+        const chosen = pickBest(scored, difficulty);
+        this.selected = [chosen.fr, chosen.fc];
+        return this.click(chosen.tr, chosen.tc).ok;
+      },
+      isOver() {
+        return Boolean(this.winner);
+      },
+      getView() {
+        const pieces = [];
+        for (const hole of GEO.holes) {
+          const color = this.state.board[holeKey(hole.r, hole.c)];
+          if (color) pieces.push({ r: hole.r, c: hole.c, kind: "marble", color });
+        }
+        const highlights = [];
+        if (this.selected) {
+          highlights.push({ r: this.selected[0], c: this.selected[1], kind: "select" });
+          for (const dest of destinations(this.state.board, this.selected[0], this.selected[1])) {
+            highlights.push({ r: dest.r, c: dest.c, kind: dest.jump ? "capture" : "move" });
+          }
+        }
+        if (this.lastMove) {
+          highlights.push({ r: this.lastMove.fr, c: this.lastMove.fc, kind: "last" });
+          highlights.push({ r: this.lastMove.tr, c: this.lastMove.tc, kind: "last" });
+        }
+        let status = this.state.turn === "red" ? "\u7D05\u65B9\u884C\u68CB" : "\u85CD\u65B9\u884C\u68CB";
+        let result = "";
+        if (this.winner) {
+          status = "\u5C0D\u5C40\u7D50\u675F";
+          result = this.winner === "red" ? "\u7D05\u65B9\u5148\u62B5\u9054\u5C0D\u9762\u71DF\u5730" : "\u85CD\u65B9\u5148\u62B5\u9054\u5C0D\u9762\u71DF\u5730";
+        }
+        return {
+          pieces,
+          highlights,
+          turn: this.state.turn,
+          turnLabel: this.state.turn === "red" ? "\u7D05\u65B9" : "\u85CD\u65B9",
+          status,
+          over: Boolean(this.winner),
+          result,
+          history: this.history,
+          extra: []
+        };
+      }
+    };
+    game.reset();
+    return game;
+  }
+
   // js/main.js
   var CATALOG = [
     { id: "chess", title: "\u897F\u6D0B\u68CB", tag: "CHESS", text: "\u738B\u8ECA\u6613\u4F4D\u3001\u5403\u904E\u8DEF\u5175\u8207\u5175\u5347\u8B8A\uFF0C\u5C07\u6B7B\u5C0D\u65B9\u570B\u738B\u3002", create: () => createChess() },
@@ -23160,7 +23750,9 @@ void main() {
     { id: "go", title: "\u570D\u68CB", tag: "GO", text: "\u63D0\u5B50\u3001\u6253\u52AB\u3001\u865B\u624B\uFF0C\u7D42\u5C40\u4EE5\u4E2D\u570B\u898F\u5247\u6578\u5B50\u3002", create: (size) => createGo(size || 9) },
     { id: "xiangqi", title: "\u4E2D\u570B\u8C61\u68CB", tag: "XIANGQI", text: "\u4E5D\u5BAE\u6CB3\u754C\u3001\u8E69\u99AC\u817F\u8207\u70AE\u7FFB\u5C71\uFF0C\u7D05\u5148\u9ED1\u5F8C\u3002", create: () => createXiangqi() },
     { id: "reversi", title: "\u9ED1\u767D\u68CB", tag: "REVERSI", text: "\u593E\u5403\u7FFB\u5B50\uFF0C\u7D42\u5C40\u5B50\u591A\u8005\u52DD\u3002", create: () => createReversi() },
-    { id: "checkers", title: "\u897F\u6D0B\u8DF3\u68CB", tag: "CHECKERS", text: "\u5F37\u5236\u5403\u5B50\u8207\u9023\u8DF3\uFF0C\u5230\u5E95\u7DDA\u5347\u738B\u3002", create: () => createCheckers() }
+    { id: "checkers", title: "\u897F\u6D0B\u8DF3\u68CB", tag: "CHECKERS", text: "\u5F37\u5236\u5403\u5B50\u8207\u9023\u8DF3\uFF0C\u5230\u5E95\u7DDA\u5347\u738B\u3002", create: () => createCheckers() },
+    { id: "connect6", title: "\u516D\u5B50\u68CB", tag: "CONNECT6", text: "\u9ED1\u5148\u4E00\u5B50\uFF0C\u5176\u5F8C\u6BCF\u624B\u5169\u5B50\uFF0C\u5148\u9023\u516D\u5B50\u8005\u52DD\u3002", create: (size) => createConnect6(size || 19) },
+    { id: "chinese-checkers", title: "\u4E2D\u83EF\u8DF3\u68CB", tag: "STERNHALMA", text: "\u8D70\u5B50\u6216\u9023\u8DF3\uFF0C\u5148\u628A\u5341\u5B50\u79FB\u5230\u5C0D\u9762\u4E09\u89D2\u8005\u52DD\u3002", create: () => createChineseCheckers() }
   ];
   var lobby = document.getElementById("lobby");
   var table = document.getElementById("table");
@@ -23287,7 +23879,7 @@ void main() {
     if (view.pendingPromo) {
       const glyphs = current.getView().turn === "w" ? [["q", "\u540E"], ["r", "\u8ECA"], ["b", "\u8C61"], ["n", "\u99AC"]] : [["q", "\u540E"], ["r", "\u8ECA"], ["b", "\u8C61"], ["n", "\u99AC"]];
       ui.promo.hidden = false;
-      ui.promo.innerHTML = `<div class="promo-card">${glyphs.map(([id, label]) => `<button type="button" data-promo="${id}">${label}</button>`).join("")}</div>`;
+      ui.promo.innerHTML = `<div class="promo-card">${glyphs.map(([id, label2]) => `<button type="button" data-promo="${id}">${label2}</button>`).join("")}</div>`;
     } else ui.promo.hidden = true;
     if (view.over) {
       ui.overlay.hidden = false;
@@ -23341,6 +23933,11 @@ void main() {
       sync();
       maybeAi();
     }
+    if (extra === "hint" && current && !thinking && current.suggest) {
+      current.suggest();
+      beep(480);
+      sync();
+    }
     const promo = event.target.closest("[data-promo]")?.dataset.promo;
     if (promo && current) {
       current.promote(promo);
@@ -23366,10 +23963,12 @@ void main() {
   });
   showLobby();
   window.addEventListener("error", (event) => {
+    const message = String(event.message || "");
+    if (message.includes("setPointerCapture") || message.includes("releasePointerCapture")) return;
     const box = document.getElementById("boot-error");
     if (!box) return;
     box.hidden = false;
-    box.textContent = `\u8F09\u5165\u5931\u6557\uFF1A${event.message || "\u8ACB\u6539\u7528\u672C\u6A5F\u4F3A\u670D\u5668\u958B\u555F index.html"}`;
+    box.textContent = `\u8F09\u5165\u5931\u6557\uFF1A${message || "\u8ACB\u6539\u7528\u672C\u6A5F\u4F3A\u670D\u5668\u958B\u555F index.html"}`;
   });
 })();
 /**

@@ -8,6 +8,7 @@ const THEMES = {
   wood: { light: 0xd7b06a, dark: 0xd7b06a, frame: 0x6b4423, line: 0x3d2714 },
   kaya: { light: 0xe0b15a, dark: 0xe0b15a, frame: 0x7a4e22, line: 0x4a2e12 },
   xiangqi: { light: 0xd9b277, dark: 0xd9b277, frame: 0x6a3f1d, line: 0x4a2a12 },
+  star: { light: 0xd2ae72, dark: 0xd2ae72, frame: 0x5c3a1c, line: 0x4a2e12 },
 };
 
 function makeLabelTexture(text, fg, bg) {
@@ -36,6 +37,10 @@ function woodMaterial(color, roughness = 0.55) {
   return new THREE.MeshStandardMaterial({ color, roughness, metalness: 0.08 });
 }
 
+function indexHintColor(rank = 1) {
+  return [0x5ee0ff, 0x7ad0ff, 0x9ad8ff, 0xb7e2ff, 0xd0ecff][Math.max(0, rank - 1)] || 0x5ee0ff;
+}
+
 export class BoardRenderer {
   constructor(canvas) {
     this.canvas = canvas;
@@ -43,7 +48,7 @@ export class BoardRenderer {
     this.scene.background = new THREE.Color(0x120e0b);
     this.scene.fog = new THREE.Fog(0x120e0b, 18, 36);
     this.camera = new THREE.PerspectiveCamera(42, 1, 0.1, 80);
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -150,6 +155,7 @@ export class BoardRenderer {
   }
 
   cellSize(meta) {
+    if (meta.board.type === "star") return 0.5;
     if (meta.board.type === "xiangqi") return 0.72;
     if (meta.board.rows >= 19) return 0.42;
     if (meta.board.rows >= 15) return 0.5;
@@ -176,7 +182,13 @@ export class BoardRenderer {
   }
 
   worldOf(meta, r, c) {
-    const { size, x0, z0 } = this.origin(meta);
+    const size = this.cellSize(meta);
+    if (meta.board.type === "star") {
+      const hole = (meta.board.holes || []).find((item) => item.r === r && item.c === c);
+      if (!hole) return { x: 0, z: 0, size };
+      return { x: hole.x * size, z: hole.z * size, size };
+    }
+    const { x0, z0 } = this.origin(meta);
     return { x: x0 + c * size, z: z0 + r * size, size };
   }
 
@@ -187,13 +199,17 @@ export class BoardRenderer {
     this.clearGroup(this.markGroup);
     this.pieceCache.clear();
     this.buildBoard(meta);
-    const span = Math.max(meta.board.rows, meta.board.cols) * this.cellSize(meta);
+    const span = meta.board.type === "star" ? 8.4 : Math.max(meta.board.rows, meta.board.cols) * this.cellSize(meta);
     this.camera.position.set(0, span * 1.28, span * 1.18);
     this.controls.target.set(0, 0, 0);
     this.controls.update();
   }
 
   buildBoard(meta) {
+    if (meta.board.type === "star") {
+      this.buildStarBoard(meta);
+      return;
+    }
     const theme = THEMES[meta.board.theme] || THEMES.wood;
     const { size } = this.origin(meta);
     const rows = meta.board.rows;
@@ -280,6 +296,42 @@ export class BoardRenderer {
     this.boardGroup.add(this.hitPlane);
   }
 
+  buildStarBoard(meta) {
+    const theme = THEMES.star;
+    const size = this.cellSize(meta);
+    const base = new THREE.Mesh(
+      new THREE.CylinderGeometry(5.6, 5.9, 0.28, 6),
+      woodMaterial(theme.frame, 0.48)
+    );
+    base.position.y = -0.16;
+    base.rotation.y = Math.PI / 6;
+    base.castShadow = true;
+    base.receiveShadow = true;
+    this.boardGroup.add(base);
+    const top = new THREE.Mesh(
+      new THREE.CylinderGeometry(5.25, 5.25, 0.08, 6),
+      woodMaterial(theme.light, 0.58)
+    );
+    top.position.y = 0.02;
+    top.rotation.y = Math.PI / 6;
+    top.receiveShadow = true;
+    this.boardGroup.add(top);
+    const holeMat = woodMaterial(0x5a3a1c, 0.5);
+    for (const hole of meta.board.holes || []) {
+      const pos = this.worldOf(meta, hole.r, hole.c);
+      const pit = new THREE.Mesh(new THREE.CylinderGeometry(size * 0.22, size * 0.22, 0.04, 16), holeMat);
+      pit.position.set(pos.x, 0.07, pos.z);
+      this.boardGroup.add(pit);
+    }
+    this.hitPlane = new THREE.Mesh(
+      new THREE.PlaneGeometry(12, 12),
+      new THREE.MeshBasicMaterial({ visible: false })
+    );
+    this.hitPlane.rotation.x = -Math.PI / 2;
+    this.hitPlane.position.y = 0.08;
+    this.boardGroup.add(this.hitPlane);
+  }
+
   starPoints(size) {
     if (size === 19) return [[3, 3], [3, 9], [3, 15], [9, 3], [9, 9], [9, 15], [15, 3], [15, 9], [15, 15]];
     if (size === 13) return [[3, 3], [3, 9], [6, 6], [9, 3], [9, 9]];
@@ -294,7 +346,16 @@ export class BoardRenderer {
 
   makePiece(piece, size) {
     const group = new THREE.Group();
-    if (piece.kind === "stone") {
+    if (piece.kind === "marble") {
+      const color = piece.color === "red" ? 0xc44536 : 0x2f62b0;
+      const marble = new THREE.Mesh(
+        new THREE.SphereGeometry(size * 0.34, 22, 16),
+        new THREE.MeshStandardMaterial({ color, roughness: 0.28, metalness: 0.18 })
+      );
+      marble.position.y = size * 0.28;
+      marble.castShadow = true;
+      group.add(marble);
+    } else if (piece.kind === "stone") {
       const color = piece.color === "b" ? 0x1a1614 : 0xf3efe6;
       const stone = new THREE.Mesh(
         new THREE.SphereGeometry(size * 0.42, 24, 18),
@@ -431,14 +492,17 @@ export class BoardRenderer {
         radius = size * 0.18;
       } else if (mark.kind === "move") {
         color = 0x9ad18a;
+      } else if (mark.kind === "hint") {
+        color = indexHintColor(mark.rank);
+        radius = size * 0.2;
       }
       const ring = new THREE.Mesh(
-        mark.kind === "move" || mark.kind === "last"
+        mark.kind === "move" || mark.kind === "last" || mark.kind === "hint"
           ? new THREE.SphereGeometry(radius, 12, 10)
           : new THREE.TorusGeometry(radius, size * 0.035, 8, 24),
-        new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9 })
+        new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.92 })
       );
-      if (mark.kind !== "move" && mark.kind !== "last") ring.rotation.x = Math.PI / 2;
+      if (mark.kind !== "move" && mark.kind !== "last" && mark.kind !== "hint") ring.rotation.x = Math.PI / 2;
       ring.position.set(pos.x, 0.1, pos.z);
       this.markGroup.add(ring);
     }
@@ -452,6 +516,19 @@ export class BoardRenderer {
     const hits = this.raycaster.intersectObject(this.hitPlane);
     if (!hits.length) return null;
     const point = hits[0].point;
+    if (this.meta.board.type === "star") {
+      const size = this.cellSize(this.meta);
+      let best = null;
+      let bestDist = size * 0.48;
+      for (const hole of this.meta.board.holes || []) {
+        const dist = Math.hypot(point.x - hole.x * size, point.z - hole.z * size);
+        if (dist < bestDist) {
+          bestDist = dist;
+          best = hole;
+        }
+      }
+      return best ? { r: best.r, c: best.c } : null;
+    }
     const { size, x0, z0 } = this.origin(this.meta);
     const c = Math.round((point.x - x0) / size);
     const r = Math.round((point.z - z0) / size);

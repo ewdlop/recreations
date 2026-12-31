@@ -123,12 +123,63 @@ function komiFor(size) {
   return 7.5;
 }
 
+function coordLabel(size, r, c) {
+  return `${"ABCDEFGHJKLMNOPQRST"[c]}${size - r}`;
+}
+
+function scoreMove(state, r, c, lastMove) {
+  const color = state.turn;
+  const foe = color === "b" ? "w" : "b";
+  const played = tryPlay(state, r, c, color);
+  if (!played) return null;
+  let score = played.captured.length * 48;
+  const group = collectGroup(played.board, r, c);
+  score += group.liberties.size * 4;
+  if (group.liberties.size === 1 && played.captured.length === 0) score -= 22;
+  const size = state.board.length;
+  const center = (size - 1) / 2;
+  score += Math.max(0, 7 - (Math.abs(r - center) + Math.abs(c - center)) * 0.35);
+  if (lastMove) {
+    const dist = Math.abs(r - lastMove[0]) + Math.abs(c - lastMove[1]);
+    if (dist <= 2) score += 9;
+  }
+  const seen = new Set();
+  for (const [nr, nc] of neighbors(r, c, size)) {
+    if (played.board[nr][nc] === foe) {
+      const key = `${nr},${nc}`;
+      if (seen.has(key)) continue;
+      const enemy = collectGroup(played.board, nr, nc);
+      enemy.stones.forEach(([gr, gc]) => seen.add(`${gr},${gc}`));
+      if (enemy.liberties.size === 1) score += 16;
+    } else if (state.board[nr][nc] === color) {
+      const own = collectGroup(state.board, nr, nc);
+      if (own.liberties.size === 1) score += 20;
+    }
+  }
+  const around = neighbors(r, c, size);
+  if (around.length && around.every(([nr, nc]) => state.board[nr][nc] === color)) score -= 30;
+  return { r, c, score, captured: played.captured.length, liberties: group.liberties.size };
+}
+
+function rankMoves(state, lastMove) {
+  const ranked = [];
+  const size = state.board.length;
+  for (let r = 0; r < size; r += 1) {
+    for (let c = 0; c < size; c += 1) {
+      const item = scoreMove(state, r, c, lastMove);
+      if (item) ranked.push(item);
+    }
+  }
+  ranked.sort((a, b) => b.score - a.score);
+  return ranked;
+}
+
 export function createGo(size = 9) {
   const game = {
     id: "go",
     name: "圍棋",
     tag: "GO",
-    blurb: "可虛手。氣盡提子，禁止自殺與打劫立即回提。雙方連續虛手後以中國規則數子。",
+    blurb: "可虛手，也可按「下子建議」查看較佳落點。氣盡提子，禁止自殺與打劫。雙方連續虛手後以中國規則數子。",
     board: { type: "intersections", rows: size, cols: size, theme: "kaya" },
     sides: [
       { id: "b", label: "黑棋" },
@@ -145,6 +196,8 @@ export function createGo(size = 9) {
     snapshots: [],
     lastMove: null,
     result: null,
+    hints: [],
+    showHints: false,
     reset(nextSize = this.size) {
       this.size = Number(nextSize) || 9;
       this.board.rows = this.size;
@@ -160,6 +213,8 @@ export function createGo(size = 9) {
       this.snapshots = [];
       this.lastMove = null;
       this.result = null;
+      this.hints = [];
+      this.showHints = false;
     },
     snapshot() {
       this.snapshots.push({
@@ -167,6 +222,8 @@ export function createGo(size = 9) {
         history: this.history.slice(),
         lastMove: clone(this.lastMove),
         result: this.result,
+        hints: clone(this.hints),
+        showHints: this.showHints,
       });
     },
     undo() {
@@ -176,7 +233,20 @@ export function createGo(size = 9) {
       this.history = prev.history;
       this.lastMove = prev.lastMove;
       this.result = prev.result;
+      this.hints = prev.hints || [];
+      this.showHints = Boolean(prev.showHints);
       return true;
+    },
+    suggest() {
+      if (this.result) return false;
+      if (this.showHints) {
+        this.showHints = false;
+        this.hints = [];
+        return true;
+      }
+      this.hints = rankMoves(this.state, this.lastMove).slice(0, 5);
+      this.showHints = this.hints.length > 0;
+      return this.showHints;
     },
     finishIfNeeded() {
       if (this.state.passes < 2) return;
@@ -203,7 +273,9 @@ export function createGo(size = 9) {
       this.state.passes = 0;
       this.state.turn = color === "b" ? "w" : "b";
       this.lastMove = [r, c];
-      this.history.push(`${color === "b" ? "黑" : "白"} ${"ABCDEFGHJKLMNOPQRST"[c]}${this.size - r}${played.captured.length ? ` 提${played.captured.length}` : ""}`);
+      this.hints = [];
+      this.showHints = false;
+      this.history.push(`${color === "b" ? "黑" : "白"} ${coordLabel(this.size, r, c)}${played.captured.length ? ` 提${played.captured.length}` : ""}`);
       return true;
     },
     pass() {
@@ -214,6 +286,8 @@ export function createGo(size = 9) {
       this.history.push(`${this.state.turn === "b" ? "黑" : "白"} 虛手`);
       this.state.turn = this.state.turn === "b" ? "w" : "b";
       this.lastMove = null;
+      this.hints = [];
+      this.showHints = false;
       this.finishIfNeeded();
       return true;
     },
@@ -223,26 +297,14 @@ export function createGo(size = 9) {
     },
     aiMove(difficulty) {
       if (this.result) return false;
-      const color = this.state.turn;
-      const moves = legalMoves(this.state);
-      if (!moves.length) return this.pass();
-      const scored = moves.map(([r, c]) => {
-        const played = tryPlay(this.state, r, c, color);
-        let score = played.captured.length * 40;
-        const group = collectGroup(played.board, r, c);
-        score += group.liberties.size * 3;
-        if (group.liberties.size === 1 && played.captured.length === 0) score -= 18;
-        const center = (this.size - 1) / 2;
-        score += Math.max(0, 6 - (Math.abs(r - center) + Math.abs(c - center)) * 0.4);
-        if (this.lastMove) {
-          const dist = Math.abs(r - this.lastMove[0]) + Math.abs(c - this.lastMove[1]);
-          if (dist <= 2) score += 8;
-        }
+      const ranked = rankMoves(this.state, this.lastMove);
+      if (!ranked.length) return this.pass();
+      const scored = ranked.map((item) => {
+        let score = item.score;
         if (difficulty !== "hard") score += Math.random() * 16;
         if (difficulty === "easy") score += Math.random() * 24;
-        return { move: [r, c], score };
+        return { move: [item.r, item.c], score };
       });
-      scored.sort((a, b) => b.score - a.score);
       const filled = this.state.board.flat().filter(Boolean).length;
       if (filled > this.size * this.size * 0.72 && scored[0].score < 12) return this.pass();
       const move = pickBest(scored, difficulty === "hard" ? "hard" : difficulty);
@@ -261,7 +323,15 @@ export function createGo(size = 9) {
       }
       const highlights = [];
       if (this.lastMove) highlights.push({ r: this.lastMove[0], c: this.lastMove[1], kind: "last" });
+      if (this.showHints) {
+        this.hints.forEach((hint, index) => {
+          highlights.push({ r: hint.r, c: hint.c, kind: "hint", rank: index + 1 });
+        });
+      }
       let status = `${this.state.turn === "b" ? "黑棋" : "白棋"}行棋 · 黑提 ${this.state.captures.b} · 白提 ${this.state.captures.w}`;
+      if (this.showHints && this.hints.length) {
+        status += ` · 建議 ${this.hints.map((hint, index) => `${index + 1}.${coordLabel(this.size, hint.r, hint.c)}`).join(" ")}`;
+      }
       let result = "";
       if (this.result) {
         status = "對局結束";
@@ -276,7 +346,10 @@ export function createGo(size = 9) {
         over: Boolean(this.result),
         result,
         history: this.history,
-        extra: this.result ? [] : [{ id: "pass", label: "虛手" }],
+        extra: this.result ? [] : [
+          { id: "hint", label: this.showHints ? "隱藏建議" : "下子建議" },
+          { id: "pass", label: "虛手" },
+        ],
       };
     },
   };

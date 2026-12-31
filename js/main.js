@@ -5,6 +5,8 @@ import { createGo } from "./games/go.js";
 import { createXiangqi } from "./games/xiangqi.js";
 import { createReversi } from "./games/reversi.js";
 import { createCheckers } from "./games/checkers.js";
+import { createConnect6 } from "./games/connect6.js";
+import { createChineseCheckers } from "./games/chinese-checkers.js";
 
 const CATALOG = [
   { id: "chess", title: "西洋棋", tag: "CHESS", text: "王車易位、吃過路兵與兵升變，將死對方國王。", create: () => createChess() },
@@ -13,6 +15,8 @@ const CATALOG = [
   { id: "xiangqi", title: "中國象棋", tag: "XIANGQI", text: "九宮河界、蹩馬腿與炮翻山，紅先黑後。", create: () => createXiangqi() },
   { id: "reversi", title: "黑白棋", tag: "REVERSI", text: "夾吃翻子，終局子多者勝。", create: () => createReversi() },
   { id: "checkers", title: "西洋跳棋", tag: "CHECKERS", text: "強制吃子與連跳，到底線升王。", create: () => createCheckers() },
+  { id: "connect6", title: "六子棋", tag: "CONNECT6", text: "黑先一子，其後每手兩子，先連六子者勝。", create: (size) => createConnect6(size || 19) },
+  { id: "chinese-checkers", title: "中華跳棋", tag: "STERNHALMA", text: "走子或連跳，先把十子移到對面三角者勝。", create: () => createChineseCheckers() },
 ];
 
 const lobby = document.getElementById("lobby");
@@ -214,6 +218,11 @@ document.body.addEventListener("click", (event) => {
     sync();
     maybeAi();
   }
+  if (extra === "hint" && current && !thinking && current.suggest) {
+    current.suggest();
+    beep(480);
+    sync();
+  }
   const promo = event.target.closest("[data-promo]")?.dataset.promo;
   if (promo && current) {
     current.promote(promo);
@@ -242,8 +251,10 @@ window.addEventListener("resize", () => {
 showLobby();
 
 window.addEventListener("error", (event) => {
+  const message = String(event.message || "");
+  if (message.includes("setPointerCapture") || message.includes("releasePointerCapture")) return;
   const box = document.getElementById("boot-error");
   if (!box) return;
   box.hidden = false;
-  box.textContent = `載入失敗：${event.message || "請改用本機伺服器開啟 index.html"}`;
+  box.textContent = `載入失敗：${message || "請改用本機伺服器開啟 index.html"}`;
 });
