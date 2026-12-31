@@ -8,14 +8,6 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700&family=Noto+Serif+TC:wght@400;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="./css/style.css" />
-  <script type="importmap">
-  {
-    "imports": {
-      "three": "./vendor/three.module.js",
-      "three/addons/controls/OrbitControls.js": "./vendor/OrbitControls.js"
-    }
-  }
-  </script>
 </head>
 <body>
   <div id="app">
@@ -41,7 +33,45 @@
         <h1>棋盤遊戲大全</h1>
         <p class="lead">在立體棋盤上對弈西洋棋、五子棋、圍棋、中國象棋、黑白棋與西洋跳棋。拖曳可旋轉視角，滾輪可縮放。</p>
       </section>
-      <section id="game-grid" class="game-grid"></section>
+      <section id="game-grid" class="game-grid">
+        <button class="game-card" type="button" data-game="chess">
+          <span class="tag">CHESS</span>
+          <h2>西洋棋</h2>
+          <p>王車易位、吃過路兵與兵升變，將死對方國王。</p>
+          <span class="go">入座對弈 →</span>
+        </button>
+        <button class="game-card" type="button" data-game="gomoku">
+          <span class="tag">GOMOKU</span>
+          <h2>五子棋</h2>
+          <p>十五或十九路，先連成五子者勝。</p>
+          <span class="go">入座對弈 →</span>
+        </button>
+        <button class="game-card" type="button" data-game="go">
+          <span class="tag">GO</span>
+          <h2>圍棋</h2>
+          <p>提子、打劫、虛手，終局以中國規則數子。</p>
+          <span class="go">入座對弈 →</span>
+        </button>
+        <button class="game-card" type="button" data-game="xiangqi">
+          <span class="tag">XIANGQI</span>
+          <h2>中國象棋</h2>
+          <p>九宮河界、蹩馬腿與炮翻山，紅先黑後。</p>
+          <span class="go">入座對弈 →</span>
+        </button>
+        <button class="game-card" type="button" data-game="reversi">
+          <span class="tag">REVERSI</span>
+          <h2>黑白棋</h2>
+          <p>夾吃翻子，終局子多者勝。</p>
+          <span class="go">入座對弈 →</span>
+        </button>
+        <button class="game-card" type="button" data-game="checkers">
+          <span class="tag">CHECKERS</span>
+          <h2>西洋跳棋</h2>
+          <p>強制吃子與連跳，到底線升王。</p>
+          <span class="go">入座對弈 →</span>
+        </button>
+      </section>
+      <p id="boot-error" class="boot-error" hidden></p>
     </main>
 
     <main id="table" class="table" hidden>
@@ -99,6 +129,6 @@
       </section>
     </main>
   </div>
-  <script type="module" src="./js/main.js"></script>
+  <script src="./js/app.js"></script>
 </body>
 </html>

@@ -19,7 +19,15 @@ const lobby = document.getElementById("lobby");
 const table = document.getElementById("table");
 const grid = document.getElementById("game-grid");
 const canvas = document.getElementById("board-canvas");
-const renderer = new BoardRenderer(canvas);
+let renderer = null;
+
+function getRenderer() {
+  if (!renderer) {
+    renderer = new BoardRenderer(canvas);
+    renderer.setClickHandler(onBoardClick);
+  }
+  return renderer;
+}
 
 const ui = {
   home: document.getElementById("btn-home"),
@@ -75,6 +83,7 @@ function isAiTurn() {
 }
 
 function fillLobby() {
+  if (grid.querySelector("[data-game]")) return;
   grid.innerHTML = CATALOG.map((item) => `
     <button class="game-card" type="button" data-game="${item.id}">
       <span class="tag">${item.tag}</span>
@@ -123,8 +132,9 @@ function startGame(id, keepSize = false) {
   ui.title.textContent = current.name;
   ui.blurb.textContent = current.blurb;
   setupOptions(current);
-  renderer.load(current);
-  renderer.resize();
+  const view = getRenderer();
+  view.load(current);
+  view.resize();
   sync();
   maybeAi();
 }
@@ -132,7 +142,7 @@ function startGame(id, keepSize = false) {
 function sync() {
   if (!current) return;
   const view = current.getView();
-  renderer.render(view);
+  getRenderer().render(view);
   ui.turn.textContent = view.over ? "對局結束" : `輪到${view.turnLabel}`;
   ui.status.textContent = view.status;
   ui.topStatus.textContent = `${current.name} · ${view.status}`;
@@ -180,7 +190,6 @@ function onBoardClick(r, c) {
 }
 
 fillLobby();
-renderer.setClickHandler(onBoardClick);
 
 grid.addEventListener("click", (event) => {
   const card = event.target.closest("[data-game]");
@@ -227,5 +236,14 @@ ui.size.addEventListener("change", () => {
   if (catalogItem) startGame(catalogItem.id, true);
 });
 
-window.addEventListener("resize", () => renderer.resize());
+window.addEventListener("resize", () => {
+  if (renderer) renderer.resize();
+});
 showLobby();
+
+window.addEventListener("error", (event) => {
+  const box = document.getElementById("boot-error");
+  if (!box) return;
+  box.hidden = false;
+  box.textContent = `載入失敗：${event.message || "請改用本機伺服器開啟 index.html"}`;
+});
