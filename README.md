@@ -1,6 +1,6 @@
 # 棋盤遊戲大全
 
-以 WebGL（Three.js）打造的 3D 棋盤遊戲館，可在瀏覽器中遊玩。
+以 WebGL（Three.js）打造的 3D 棋盤遊戲館，可在瀏覽器中遊玩。另有 Python 桌面版，使用 PyOpenGL 繪製立體棋盤，並提供專家級電腦。
 
 ## 收錄遊戲
 
@@ -25,3 +25,12 @@ python -m http.server 8080
 然後瀏覽 `http://localhost:8080`。
 
 操作：點擊落子或選子，拖曳旋轉視角，滾輪縮放。可選本機雙人或人機對弈。
+
+## Python 桌面版
+
+```bash
+python -m pip install -r desktop/requirements.txt
+python desktop/main.py
+```
+
+桌面版同樣收錄八款棋，難度含簡單、普通、困難與專家。專家級會加深搜尋；圍棋專家使用蒙地卡羅搜尋。
