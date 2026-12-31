@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>棋盤遊戲大全</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700&family=Noto+Serif+TC:wght@400;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./css/style.css" />
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "./vendor/three.module.js",
+      "three/addons/controls/OrbitControls.js": "./vendor/OrbitControls.js"
+    }
+  }
+  </script>
+</head>
+<body>
+  <div id="app">
+    <header class="topbar">
+      <button id="btn-home" class="brand" type="button">
+        <span class="brand-mark">棋</span>
+        <span>
+          <strong>棋盤遊戲大全</strong>
+          <small>WebGL 3D 對弈館</small>
+        </span>
+      </button>
+      <div id="top-status" class="top-status" hidden></div>
+      <div id="top-actions" class="top-actions" hidden>
+        <button type="button" data-action="undo">悔棋</button>
+        <button type="button" data-action="restart">重來</button>
+        <button type="button" data-action="lobby">返回大廳</button>
+      </div>
+    </header>
+
+    <main id="lobby" class="lobby">
+      <section class="hero">
+        <p class="eyebrow">六款經典 · 本機雙人 · 人機對弈</p>
+        <h1>棋盤遊戲大全</h1>
+        <p class="lead">在立體棋盤上對弈西洋棋、五子棋、圍棋、中國象棋、黑白棋與西洋跳棋。拖曳可旋轉視角，滾輪可縮放。</p>
+      </section>
+      <section id="game-grid" class="game-grid"></section>
+    </main>
+
+    <main id="table" class="table" hidden>
+      <aside class="panel">
+        <h2 id="game-title">遊戲</h2>
+        <p id="game-blurb" class="blurb"></p>
+
+        <label class="field">
+          <span>對戰模式</span>
+          <select id="opt-mode">
+            <option value="pvp">本機雙人</option>
+            <option value="ai">人機對弈</option>
+          </select>
+        </label>
+        <label class="field" id="field-side">
+          <span>你執</span>
+          <select id="opt-side"></select>
+        </label>
+        <label class="field" id="field-diff">
+          <span>電腦難度</span>
+          <select id="opt-diff">
+            <option value="easy">簡單</option>
+            <option value="normal" selected>普通</option>
+            <option value="hard">困難</option>
+          </select>
+        </label>
+        <label class="field" id="field-size" hidden>
+          <span>棋盤大小</span>
+          <select id="opt-size"></select>
+        </label>
+
+        <div class="status-card">
+          <div id="turn-label" class="turn-label">輪到黑方</div>
+          <div id="status-text" class="status-text">請選擇落點</div>
+        </div>
+
+        <div id="extra-actions" class="extra-actions"></div>
+
+        <div class="history-wrap">
+          <h3>棋譜</h3>
+          <ol id="move-list" class="move-list"></ol>
+        </div>
+      </aside>
+
+      <section class="stage">
+        <canvas id="board-canvas"></canvas>
+        <div id="overlay" class="overlay" hidden>
+          <div class="overlay-card">
+            <h3 id="overlay-title">對局結束</h3>
+            <p id="overlay-text"></p>
+            <button type="button" data-action="restart">再來一局</button>
+          </div>
+        </div>
+        <div id="promo" class="promo" hidden></div>
+      </section>
+    </main>
+  </div>
+  <script type="module" src="./js/main.js"></script>
+</body>
+</html>
